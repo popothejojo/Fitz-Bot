@@ -5,7 +5,11 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.OnlineStatus;
 import net.dv8tion.jda.api.entities.Activity;
+import net.dv8tion.jda.api.interactions.commands.OptionType;
+import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.fitznet.listener.LoginListener;
+import org.fitznet.listener.SlashCommandListener;
+import org.fitznet.service.PrivateRoomService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -23,16 +27,40 @@ public class Main {
     }
 
     @Bean
-    public JDA discordBotClient() throws InterruptedException {
+    public PrivateRoomService privateRoomService() {
+        return new PrivateRoomService();
+    }
+
+    @Bean
+    public JDA discordBotClient(PrivateRoomService privateRoomService) throws InterruptedException {
         JDA jda = JDABuilder.createDefault(botToken)
                 .setStatus(OnlineStatus.ONLINE)
                 .setActivity(Activity.watching("The server... at all times"))
                 .build().awaitReady();
 
-        // Add the LoginListener after JDA is created and ready
+        // Add event listeners
         jda.addEventListener(new LoginListener(jda));
+        jda.addEventListener(new SlashCommandListener(privateRoomService));
+        jda.addEventListener(privateRoomService); // For voice channel cleanup
 
+        // Register slash commands
+        registerSlashCommands(jda);
+
+        log.info("Discord bot initialized successfully with slash commands");
         return jda;
+    }
+
+    /**
+     * Registers slash commands with Discord
+     */
+    private void registerSlashCommands(JDA jda) {
+        jda.updateCommands().addCommands(
+            Commands.slash("room", "Create a private voice channel with another user")
+                .addOption(OptionType.USER, "user", "The user to invite to the private room", true)
+        ).queue(
+            success -> log.info("Successfully registered {} slash commands", success.size()),
+            error -> log.error("Failed to register slash commands", error)
+        );
     }
 
     @Bean
